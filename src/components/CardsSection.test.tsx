@@ -83,6 +83,49 @@ describe('CardsSection · registrar fatura', () => {
   });
 });
 
+describe('CardsSection — limite com compra parcelada', () => {
+  it('mostra o limite usado com todas as parcelas em aberto, não só a do mês exibido', () => {
+    // Compra de R$ 1.800 em 3x de R$ 600 (nov/26, dez/26 e jan/27).
+    const parcels: CardExpense[] = [
+      {
+        ...expense,
+        id: 'p1',
+        amount: 600,
+        billingMonth: 10,
+        billingYear: 2026,
+        installmentsCount: 3,
+        installmentNumber: 1,
+      },
+      {
+        ...expense,
+        id: 'p2',
+        amount: 600,
+        billingMonth: 11,
+        billingYear: 2026,
+        installmentsCount: 3,
+        installmentNumber: 2,
+      },
+      {
+        ...expense,
+        id: 'p3',
+        amount: 600,
+        billingMonth: 0,
+        billingYear: 2027,
+        installmentsCount: 3,
+        installmentNumber: 3,
+      },
+    ];
+    renderSection({ expenses: parcels });
+
+    // A fatura do mês visível continua sendo só a parcela de novembro...
+    expect(screen.getByText(/novembro · R\$ 600,00/)).toBeInTheDocument();
+    // ...mas o limite usado é a compra inteira: 1.800 de 3.000, sobrando 1.200.
+    expect(screen.getByText('Limite usado')).toBeInTheDocument();
+    expect(screen.getByTitle(/Limite usado: R\$ 1\.800,00 de R\$ 3\.000,00/)).toBeInTheDocument();
+    expect(screen.getByText('R$ 1.200,00')).toBeInTheDocument();
+  });
+});
+
 describe('CardsSection — deep-link do cartão', () => {
   it('abre os gastos do cartão e consome o foco quando vem de outra tela', () => {
     const onFocusConsumed = vi.fn();

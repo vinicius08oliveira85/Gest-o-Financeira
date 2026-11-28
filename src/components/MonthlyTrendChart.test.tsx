@@ -94,10 +94,11 @@ describe('MonthlyTrendChart', () => {
     // Uso do limite no mês (75 / 1500 = 5%) — no tooltip e na tabela
     expect(within(tooltip).getByText('Uso do limite')).toBeInTheDocument();
     expect(within(tooltip).getByText('5%')).toBeInTheDocument();
-    expect(within(screen.getByRole('table')).getByText('5%')).toBeInTheDocument(); // coluna Uso
-    // Média de uso no rodapé: jan 0% + fev 5% + mar 0% → 1,67% → 2%
+    // Coluna Uso: fev (mês da compra) e mar (compra ainda em aberto) = 5%.
+    expect(within(screen.getByRole('table')).getAllByText('5%')).toHaveLength(2);
+    // Média de uso no rodapé: jan 0% + fev 5% + mar 5% → 3,33% → 3%
     expect(within(screen.getByRole('table')).getByText('Média de uso')).toBeInTheDocument();
-    expect(within(screen.getByRole('table')).getByText('2%')).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getByText('3%')).toBeInTheDocument();
 
     fireEvent.pointerLeave(svg);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
@@ -127,13 +128,15 @@ describe('MonthlyTrendChart', () => {
       },
     ];
 
-    // jan sem limite (cartão criado em fev); fev 7,5%; mar 0% → média 3,75% → 4%
+    // jan sem limite (cartão criado em fev); fev 7,5%; mar 7,5% (compra em aberto)
     const data = buildMonthlyTrend([], 2, 2025, 3, expenses, cards);
     render(<MonthlyTrendChart data={data} />);
 
     const table = screen.getByRole('table');
-    expect(within(table).getByText('Média de uso (2 meses com limite)')).toBeInTheDocument();
-    expect(within(table).getByText('4%')).toBeInTheDocument();
+    const footer = within(table)
+      .getByText('Média de uso (2 meses com limite)')
+      .closest('tr') as HTMLElement;
+    expect(footer.textContent).toContain('8%');
   });
 
   it('estado vazio usa a janela real de meses', () => {

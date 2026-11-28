@@ -426,3 +426,80 @@ describe('getCardLimitUsage — ciclo pago com gasto posterior', () => {
     expect(usage).toEqual({ used: 0, available: 5000 });
   });
 });
+
+describe('getCardLimitUsage — recorte por mês (asOf)', () => {
+  const installment = (
+    amount: number,
+    billingMonth: number,
+    billingYear: number,
+    group = 'compra-1'
+  ): CardExpense => ({
+    id: `x-${billingYear}-${billingMonth}`,
+    cardId: 'c1',
+    name: 'Parcela',
+    amount,
+    date: '2026-10-10',
+    billingMonth,
+    billingYear,
+    installmentsCount: 3,
+    parentInstallmentId: group,
+    createdAt: 1,
+  });
+
+  it('compromete o limite inteiro no mês da compra, incluindo as parcelas futuras', () => {
+    const parcels = [
+      installment(600, 8, 2026), // set/26 — mês da compra
+      installment(600, 9, 2026), // out/26
+      installment(600, 0, 2027), // jan/27
+    ];
+
+    // Antes da compra nada está comprometido; no mês da compra, a compra inteira.
+    expect(getCardLimitUsage(card, parcels, [], { month: 7, year: 2026 }).used).toBe(0);
+    expect(getCardLimitUsage(card, parcels, [], { month: 8, year: 2026 }).used).toBe(1800);
+  });
+
+  it('não antecipa compras que só começam depois do mês recortado', () => {
+    const single = (
+      id: string,
+      amount: number,
+      billingMonth: number,
+      billingYear: number
+    ): CardExpense => ({
+      id,
+      cardId: 'c1',
+      name: 'Compra',
+      amount,
+      date: '2026-10-10',
+      billingMonth,
+      billingYear,
+      createdAt: 1,
+    });
+
+    const usage = getCardLimitUsage(
+      card,
+      [single('a', 500, 9, 2026), single('b', 900, 11, 2026)],
+      [],
+      { month: 9, year: 2026 }
+    );
+
+    expect(usage).toEqual({ used: 500, available: 4500 });
+  });
+
+  it('fatura paga continua liberando o limite dentro do recorte', () => {
+    const paid = {
+      ...buildInvoiceEntry(card, 8, 2026, 600),
+      isPaid: true,
+      paidDate: '2026-10-05',
+    };
+
+    const usage = getCardLimitUsage(
+      card,
+      [installment(600, 8, 2026), installment(600, 9, 2026), installment(600, 10, 2026)],
+      [paid],
+      { month: 9, year: 2026 }
+    );
+
+    expect(usage.used).toBe(1200);
+    expect(usage.available).toBe(3800);
+  });
+});

@@ -94,13 +94,16 @@ export function CardItem({
 
   const currentInvoice = invoices[0];
   const currentTotal = currentInvoice?.total ?? 0;
-  const usageRatio = card.limitAmount > 0 ? currentTotal / card.limitAmount : 0;
-  const progressColor =
-    usageRatio >= 0.9 ? 'bg-red-500' : usageRatio >= 0.7 ? 'bg-amber-500' : 'bg-emerald-500';
 
   // Limite livre considera todos os ciclos em aberto (não só a fatura atual):
-  // fatura anterior não paga também ocupa limite.
+  // fatura anterior não paga também ocupa limite e um parcelamento compromete o
+  // limite inteiro, não apenas a parcela do mês que está sendo exibido.
   const limitUsage = getCardLimitUsage(card, expenses, invoiceEntries);
+  // A barra é do limite, não da fatura: usar a fatura do mês fazia o uso do
+  // limite despencar entre os meses de uma compra parcelada.
+  const usageRatio = card.limitAmount > 0 ? limitUsage.used / card.limitAmount : 0;
+  const progressColor =
+    usageRatio >= 0.9 ? 'bg-red-500' : usageRatio >= 0.7 ? 'bg-amber-500' : 'bg-emerald-500';
 
   const currentExpenses = expenses.filter(
     (e) => e.billingMonth === currentMonth && e.billingYear === currentYear
@@ -145,16 +148,21 @@ export function CardItem({
 
       {/* Limit usage bar */}
       <div className="card-pad pt-0">
-        <div className="flex justify-between text-xs text-slate-600 dark:text-slate-400 mb-1">
+        {/* Em cards estreitos o vencimento desce para a linha de baixo em vez de
+            cortar o valor da fatura. */}
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs text-slate-600 dark:text-slate-400 mb-1">
           <span>
             Fatura{' '}
-            {new Date(currentYear, currentMonth).toLocaleDateString('pt-BR', { month: 'long' })}
+            {new Date(currentYear, currentMonth).toLocaleDateString('pt-BR', { month: 'long' })} ·{' '}
+            {formatCurrency(currentTotal)}
           </span>
           <span>Vence {dueDateFormatted}</span>
         </div>
         <div
           className="w-full h-2 neu-progress-track"
-          title={`${formatCurrency(currentTotal)} usados de ${formatCurrency(card.limitAmount)}`}
+          title={`Limite usado: ${formatCurrency(limitUsage.used)} de ${formatCurrency(
+            card.limitAmount
+          )} — inclui faturas e parcelas em aberto`}
         >
           <div
             className={`h-2 rounded-full transition-all ${progressColor}`}
@@ -162,11 +170,12 @@ export function CardItem({
           />
         </div>
         <div className="flex justify-between text-xs mt-1">
+          <span className="text-slate-600 dark:text-slate-400">Limite usado</span>
           <span className="font-semibold text-slate-800 dark:text-slate-200">
-            {formatCurrency(currentTotal)}
-          </span>
-          <span className="text-slate-600 dark:text-slate-400">
-            de {formatCurrency(card.limitAmount)}
+            {formatCurrency(limitUsage.used)}{' '}
+            <span className="font-normal text-slate-600 dark:text-slate-400">
+              de {formatCurrency(card.limitAmount)}
+            </span>
           </span>
         </div>
         <div className="flex justify-between text-2xs mt-0.5 text-slate-600 dark:text-slate-400">

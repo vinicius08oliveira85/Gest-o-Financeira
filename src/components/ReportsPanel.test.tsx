@@ -2,7 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ReportsPanel } from './ReportsPanel';
 import { TREND_MONTHS_KEY } from '../constants';
-import type { Entry, Loan } from '../types';
+import type { CardExpense, CreditCard, Entry, Loan } from '../types';
 
 function loan(): Loan {
   return {
@@ -139,6 +139,42 @@ describe('ReportsPanel', () => {
       ' '
     );
     expect(linha).toContain('R$ 116,67');
+  });
+
+  it('mostra o limite usado com as parcelas em aberto, não só a fatura do mês', () => {
+    const card: CreditCard = {
+      id: 'c1',
+      name: 'Nubank',
+      limitAmount: 3000,
+      closingDay: 25,
+      dueDay: 5,
+    };
+    // Compra de R$ 1.800 em 3x de R$ 600: nov/26, dez/26 e jan/27.
+    const parcel = (id: string, billingMonth: number, billingYear: number): CardExpense => ({
+      id,
+      cardId: card.id,
+      name: 'Compra',
+      amount: 600,
+      date: '2026-11-10',
+      billingMonth,
+      billingYear,
+      installmentsCount: 3,
+      createdAt: 1,
+    });
+
+    render(
+      <ReportsPanel
+        entries={[]}
+        month={10}
+        year={2026}
+        cards={[card]}
+        cardExpenses={[parcel('p1', 10, 2026), parcel('p2', 11, 2026), parcel('p3', 0, 2027)]}
+      />
+    );
+
+    expect(screen.getByText('Limite usado R$ 1.800,00')).toBeInTheDocument();
+    expect(screen.getByText('60% do limite')).toBeInTheDocument();
+    expect(screen.getByText(/Fatura R\$ 600,00/)).toBeInTheDocument();
   });
 
   it('exporta o relatório completo (KPIs + categorias) em CSV', () => {

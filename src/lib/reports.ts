@@ -22,8 +22,11 @@ export type ReportsCategories = {
 
 export type ReportsCardTotal = {
   name: string;
+  /** Fatura do mês (soma dos gastos do ciclo) */
   total: number;
   limit: number;
+  /** Limite comprometido por faturas e parcelas em aberto */
+  used: number;
 };
 
 export type ReportsLoans = {
@@ -148,11 +151,15 @@ export function buildReportsCsv({
   // Faturas do mês (opcional)
   if (cards.length > 0) {
     lines.push(sectionTitle('Faturas do mês'));
-    lines.push(['Cartão', 'Fatura', 'Limite', 'Uso %'].map(escapeCsvCell).join(','));
+    lines.push(['Cartão', 'Fatura', 'Limite', 'Usado', 'Uso %'].map(escapeCsvCell).join(','));
     for (const card of cards) {
-      const usage = card.limit > 0 ? ((card.total / card.limit) * 100).toFixed(1) : '';
+      // Uso % é do limite comprometido (inclui parcelas futuras em aberto), não
+      // só da fatura do mês: com compra parcelada a fatura esconde o limite preso.
+      const usage = card.limit > 0 ? ((card.used / card.limit) * 100).toFixed(1) : '';
       lines.push(
-        [card.name, money(card.total), money(card.limit), usage].map(escapeCsvCell).join(',')
+        [card.name, money(card.total), money(card.limit), money(card.used), usage]
+          .map(escapeCsvCell)
+          .join(',')
       );
     }
   }

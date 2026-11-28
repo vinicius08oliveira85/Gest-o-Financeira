@@ -165,6 +165,27 @@ export function findInvoiceEntriesForCard(entries: Entry[], cardId: string): Ent
 }
 
 /**
+ * Filtra as compras iniciadas até o mês informado.
+ *
+ * As parcelas de uma mesma compra compartilham `parentInstallmentId`, então o
+ * grupo começa no ciclo da primeira parcela (o mês da compra): as parcelas
+ * futuras entram no mês da compra, e uma compra que só começa depois do recorte
+ * fica de fora dos meses anteriores.
+ */
+function expensesStartedBy(expenses: CardExpense[], month: number, year: number): CardExpense[] {
+  const groupStart = new Map<string, number>();
+  const groupKey = (expense: CardExpense) => expense.parentInstallmentId ?? expense.id;
+  for (const expense of expenses) {
+    const cycle = expense.billingYear * 12 + expense.billingMonth;
+    const key = groupKey(expense);
+    const start = groupStart.get(key);
+    if (start === undefined || cycle < start) groupStart.set(key, cycle);
+  }
+  const cutoff = year * 12 + month;
+  return expenses.filter((expense) => (groupStart.get(groupKey(expense)) ?? cutoff) <= cutoff);
+}
+
+/**
  * Limite do cartão usado/ disponível.
  *
  * Um ciclo cuja fatura já foi paga liberou o limite: aqueles gastos não podem
@@ -173,16 +194,23 @@ export function findInvoiceEntriesForCard(entries: Entry[], cardId: string): Ent
  * excluído (o total de gastos caía mas a fatura paga continuava sendo somada).
  *
  * Usa centavos para não acumular erro de ponto flutuante.
+ *
+ * `asOf` restringe a conta às compras já iniciadas até aquele mês (usado no
+ * gráfico mensal): uma compra parcelada compromete o limite já no mês da
+ * compra, incluindo as parcelas futuras, mas não aparece em meses anteriores
+ * ao da compra. Sem `asOf`, considera todas as compras do cartão.
  */
 export function getCardLimitUsage(
   card: CreditCard,
   expenses: CardExpense[],
-  entries: Entry[]
+  entries: Entry[],
+  asOf?: { month: number; year: number }
 ): { used: number; available: number } {
+  const cardExpenses = expenses.filter((expense) => expense.cardId === card.id);
+  const scoped = asOf ? expensesStartedBy(cardExpenses, asOf.month, asOf.year) : cardExpenses;
   // Soma por ciclo (mês/ano da fatura) em centavos.
   const byCycle = new Map<string, { month: number; year: number; cents: number }>();
-  for (const expense of expenses) {
-    if (expense.cardId !== card.id) continue;
+  for (const expense of scoped) {
     const key = `${expense.billingYear}-${expense.billingMonth}`;
     const found = byCycle.get(key);
     if (found) found.cents += Math.round(expense.amount * 100);

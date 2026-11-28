@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { buildInvoiceEntry } from './cardInvoice';
 import { averageCardUsage, buildMonthlyTrend, buildTrendCsv } from './monthlyTrend';
 import type { CardExpense, CreditCard, Entry, Loan } from '../types';
 
@@ -174,8 +175,8 @@ describe('buildMonthlyTrend', () => {
     const trend = buildMonthlyTrend([], 2, 2025, 1, [], cards);
 
     expect(trend[0].cardLimits).toEqual([
-      { cardId: 'c1', name: 'Nubank', color: '#7c3aed', limit: 1000, spending: 0 },
-      { cardId: 'c2', name: 'Inter', color: undefined, limit: 2500.5, spending: 0 },
+      { cardId: 'c1', name: 'Nubank', color: '#7c3aed', limit: 1000, spending: 0, used: 0 },
+      { cardId: 'c2', name: 'Inter', color: undefined, limit: 2500.5, spending: 0, used: 0 },
     ]);
   });
 
@@ -193,9 +194,56 @@ describe('buildMonthlyTrend', () => {
     const trend = buildMonthlyTrend([], 2, 2025, 1, expenses, cards);
 
     expect(trend[0].cardLimits).toEqual([
-      { cardId: 'c1', name: 'Nubank', color: undefined, limit: 1000, spending: 300 },
-      { cardId: 'c2', name: 'Inter', color: undefined, limit: 500, spending: 120 },
+      // `used` inclui o ciclo anterior em aberto (999) além da fatura do mês (300);
+      // `spending` continua sendo só o mês da fatura.
+      { cardId: 'c1', name: 'Nubank', color: undefined, limit: 1000, spending: 300, used: 1299 },
+      { cardId: 'c2', name: 'Inter', color: undefined, limit: 500, spending: 120, used: 120 },
     ]);
+  });
+
+  it('cardUsage reflete as parcelas em aberto, não só a fatura do mês', () => {
+    // Compra de R$ 1.800 em 3x de R$ 600 (out/26, nov/26 e jan/27) em cartão de R$ 3.000.
+    const expenses = [
+      {
+        ...cardExpense('p1', 600, 9, 2026),
+        cardId: 'c1',
+        installmentsCount: 3,
+        installmentNumber: 1,
+        parentInstallmentId: 'compra-1',
+      },
+      {
+        ...cardExpense('p2', 600, 10, 2026),
+        cardId: 'c1',
+        installmentsCount: 3,
+        installmentNumber: 2,
+        parentInstallmentId: 'compra-1',
+      },
+      {
+        ...cardExpense('p3', 600, 0, 2027),
+        cardId: 'c1',
+        installmentsCount: 3,
+        installmentNumber: 3,
+        parentInstallmentId: 'compra-1',
+      },
+    ];
+    const cards = [card('c1', 3000)];
+
+    // No mês da compra o limite inteiro (1.800) já está comprometido.
+    const compra = buildMonthlyTrend([], 9, 2026, 1, expenses, cards);
+    expect(compra[0].cardUsage).toBeCloseTo(60);
+    expect(compra[0].cardLimits[0].used).toBe(1800);
+
+    // Com a fatura de outubro paga, sobram as parcelas de nov e jan (1.200).
+    const pagouOutubro = [
+      { ...buildInvoiceEntry(cards[0], 9, 2026, 600), isPaid: true, paidDate: '2026-10-05' },
+    ];
+    const depois = buildMonthlyTrend(pagouOutubro, 10, 2026, 2, expenses, cards);
+
+    expect(depois[0].cardUsage).toBeCloseTo(40); // out: 1.200 ainda em aberto
+    expect(depois[1].cardUsage).toBeCloseTo(40); // nov: nov + jan
+    expect(depois[1].cardLimits[0].used).toBe(1200);
+    // A fatura do mês visível continua sendo só a parcela (não o limite usado).
+    expect(depois[1].cardSpending).toBe(600);
   });
 
   it('buildTrendCsv gera o CSV com BOM, cabeçalho e valores por mês', () => {
@@ -235,8 +283,8 @@ describe('buildMonthlyTrend', () => {
 
   it('cardUsage é o percentual de uso do limite (gasto ÷ limite)', () => {
     const expenses = [
-      cardExpense('c1', 250, 2, 2025),
-      cardExpense('c2', 250, 2, 2025), // total 500
+      { ...cardExpense('c1', 250, 2, 2025), cardId: 'c1' },
+      { ...cardExpense('c2', 250, 2, 2025), cardId: 'c2' }, // total 500
     ];
     const cards = [
       card('c1', 1000, '2025-01-10T00:00:00Z'),
@@ -257,7 +305,7 @@ describe('buildMonthlyTrend', () => {
   });
 
   it('cardUsage pode passar de 100% (gasto acima do limite)', () => {
-    const expenses = [cardExpense('c1', 1500, 2, 2025)];
+    const expenses = [{ ...cardExpense('c1', 1500, 2, 2025), cardId: 'c1' }];
     const cards = [card('c1', 1000, '2025-01-10T00:00:00Z')];
 
     const trend = buildMonthlyTrend([], 2, 2025, 1, expenses, cards);
@@ -266,14 +314,14 @@ describe('buildMonthlyTrend', () => {
   });
 
   it('averageCardUsage faz a média do uso dos meses com limite (ignora meses sem limite)', () => {
-    const expenses = [cardExpense('c1', 75, 1, 2025)]; // fev
+    const expenses = [{ ...cardExpense('c1', 75, 1, 2025), cardId: 'c1' }]; // fev
     const cards = [card('c1', 1000, '2025-02-01T00:00:00Z')]; // sem limite em jan
 
     const trend = buildMonthlyTrend([], 2, 2025, 3, expenses, cards);
 
-    // jan: null; fev: 7,5%; mar: 0% → média (7,5 + 0) / 2 = 3,75
-    expect(trend.map((p) => p.cardUsage)).toEqual([null, 7.5, 0]);
-    expect(averageCardUsage(trend)).toBeCloseTo(3.75);
+    // jan: null; fev: 7,5%; mar: 7,5% (compra de fev segue em aberto) → média 7,5
+    expect(trend.map((p) => p.cardUsage)).toEqual([null, 7.5, 7.5]);
+    expect(averageCardUsage(trend)).toBeCloseTo(7.5);
   });
 
   it('averageCardUsage retorna null quando nenhum mês tem limite', () => {

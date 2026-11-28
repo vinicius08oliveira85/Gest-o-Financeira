@@ -52,7 +52,7 @@ function UsageCell({ usage, cards = [] }: { usage: number | null; cards?: CardLi
       ) : (
         <span
           className="inline-flex items-center justify-end gap-1.5"
-          title={`${usage.toFixed(1).replace('.', ',')}% do limite usado`}
+          title={`${usage.toFixed(1).replace('.', ',')}% do limite comprometido por faturas e parcelas em aberto`}
         >
           {risky && (
             <span
@@ -71,7 +71,7 @@ function UsageCell({ usage, cards = [] }: { usage: number | null; cards?: CardLi
         </span>
       )}
       {perCard.map((c) => {
-        const u = (c.spending / c.limit) * 100;
+        const u = (c.used / c.limit) * 100;
         const style = usageStyle(u);
         return (
           <span
@@ -79,7 +79,7 @@ function UsageCell({ usage, cards = [] }: { usage: number | null; cards?: CardLi
             // O detalhe por cartão é o que mais alarga a coluna "Uso"; no celular
             // a tabela rolava de lado e escondia o saldo.
             className="hidden sm:inline-flex items-center justify-end gap-1.5 max-w-full"
-            title={`${c.name}: ${u.toFixed(1).replace('.', ',')}% do limite`}
+            title={`${c.name}: ${u.toFixed(1).replace('.', ',')}% do limite comprometido por faturas e parcelas em aberto`}
           >
             <span className="truncate max-w-[72px] text-slate-600 dark:text-slate-400">
               {c.name}

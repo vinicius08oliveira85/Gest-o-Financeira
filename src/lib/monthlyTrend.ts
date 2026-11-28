@@ -1,4 +1,5 @@
 import type { CardExpense, CreditCard, Entry, Loan } from '../types';
+import { getCardLimitUsage } from './cardInvoice';
 import { escapeCsvCell, parseDateLocal, todayLocalISO } from './format';
 import { getLoanMonthPendingAmount } from './loans';
 
@@ -10,6 +11,8 @@ export type CardLimitPoint = {
   limit: number;
   /** Gasto do cartão no mês da fatura (para o uso individual por cartão) */
   spending: number;
+  /** Limite comprometido no mês por faturas/parcelas em aberto daquele mês em diante */
+  used: number;
 };
 
 export type MonthTrendPoint = {
@@ -27,7 +30,7 @@ export type MonthTrendPoint = {
   cardSpending: number;
   /** Limite total dos cartões vigentes no mês (soma de cardLimits) */
   cardLimit: number;
-  /** Percentual de uso do limite no mês (cardSpending / cardLimit · 100); null quando não há limite */
+  /** Percentual do limite comprometido no mês (soma de cardLimits.used / cardLimit · 100); null quando não há limite */
   cardUsage: number | null;
   /** Limite de cada cartão vigente no mês (cartão criado depois do mês não aparece) */
   cardLimits: CardLimitPoint[];
@@ -39,8 +42,10 @@ export type MonthTrendPoint = {
  * do resto do app: depósito na meta (cash+goalId) abate do caixa → conta como
  * saída; saque da meta (debt+goalId) volta → conta como entrada.
  *
- * `cardExpenses` entra como `cardSpending` por mês da fatura (billingMonth/Year);
- * `cards` entra como `cardLimit` (soma dos limites dos cartões já criados naquele mês).
+ * `cardExpenses` entra como `cardSpending` por mês da fatura (billingMonth/Year) e
+ * como limite comprometido (`cardLimits.used`: faturas e parcelas em aberto de
+ * compras já iniciadas até o mês); `cards` entra como `cardLimit` (soma dos
+ * limites dos cartões já criados naquele mês).
  *
  * `loans` soma as parcelas em aberto de cada mês nas saídas (as pagas já são
  * lançamentos), para o gráfico bater com o total de saídas do relatório.
@@ -71,15 +76,22 @@ export function buildMonthlyTrend(
         // partes UTC para que o mês do limite seja o mesmo em qualquer fuso.
         return created.getUTCFullYear() * 12 + created.getUTCMonth() <= y * 12 + m;
       })
-      .map((card) => ({
-        cardId: card.id,
-        name: card.name,
-        color: card.color,
-        limit: card.limitAmount,
-        spending: cardExpenses
-          .filter((c) => c.cardId === card.id && c.billingMonth === m && c.billingYear === y)
-          .reduce((sum, c) => sum + c.amount, 0),
-      }));
+      .map((card) => {
+        const cardCardExpenses = cardExpenses.filter((c) => c.cardId === card.id);
+        return {
+          cardId: card.id,
+          name: card.name,
+          color: card.color,
+          limit: card.limitAmount,
+          spending: cardCardExpenses
+            .filter((c) => c.billingMonth === m && c.billingYear === y)
+            .reduce((sum, c) => sum + c.amount, 0),
+          // Limite comprometido no fim do mês: uma compra parcelada ocupa o
+          // limite inteiro já no mês da compra (incluindo as parcelas futuras),
+          // mas não aparece em meses anteriores ao da compra.
+          used: getCardLimitUsage(card, cardCardExpenses, entries, { month: m, year: y }).used,
+        };
+      });
 
   const points: MonthTrendPoint[] = [];
   for (let i = months - 1; i >= 0; i--) {
@@ -112,6 +124,7 @@ export function buildMonthlyTrend(
 
     const cardLimits = cardsAt(m, y);
     const cardLimit = cardLimits.reduce((sum, c) => sum + c.limit, 0);
+    const cardUsed = cardLimits.reduce((sum, c) => sum + c.used, 0);
 
     points.push({
       month: m,
@@ -122,7 +135,7 @@ export function buildMonthlyTrend(
       saldo,
       cardSpending,
       cardLimit,
-      cardUsage: cardLimit > 0 ? (cardSpending / cardLimit) * 100 : null,
+      cardUsage: cardLimit > 0 ? (cardUsed / cardLimit) * 100 : null,
       cardLimits,
     });
   }

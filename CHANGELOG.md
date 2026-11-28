@@ -58,6 +58,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Alertas: botão de dispensar voltou para a direita do texto.
 - Mês no cabeçalho exibia "Out. De 2026" (capitalização por palavra).
 - Estados vazios de metas e cartões duplicavam título e CTA.
+- **Limite do cartão com compra parcelada**: a barra de uso comparava só a fatura
+  do mês exibido com o limite, enquanto o limite disponível somava todas as
+  parcelas em aberto — os dois números discordavam entre os meses. A barra e o
+  valor "Limite usado" agora consideram todos os ciclos em aberto, e a fatura do
+  mês aparece ao lado do vencimento.
+- **Uso do limite nos relatórios e na evolução mensal**: o "% do limite" do
+  relatório e do CSV usava só a fatura do mês. Agora usa o limite comprometido
+  por faturas e parcelas em aberto (o CSV ganhou a coluna "Usado"), e o gráfico
+  mostra, mês a mês, o que ainda está comprometido daquele mês em diante.
 - Lista longa: o atraso da animação por item escondia os últimos registros por segundos.
 - Lista vazia por filtro agora mostra "Nenhum registro encontrado" com "Limpar filtros".
 - Conteúdo não fica mais escondido atrás do botão flutuante no fim da página.

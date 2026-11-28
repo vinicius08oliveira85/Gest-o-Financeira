@@ -16,8 +16,8 @@ const baseInput = {
     entradas: { Salário: 5000 },
   },
   cards: [
-    { name: 'Nubank', total: 600, limit: 2000 },
-    { name: 'Inter', total: 200, limit: 500 },
+    { name: 'Nubank', total: 600, limit: 2000, used: 600 },
+    { name: 'Inter', total: 200, limit: 500, used: 300 },
   ],
 };
 
@@ -50,9 +50,10 @@ describe('buildReportsCsv', () => {
 
     // Faturas do mês com uso %
     expect(csv).toContain('Faturas do mês');
-    expect(csv).toContain('Cartão,Fatura,Limite,Uso %');
-    expect(csv).toContain('Nubank,600.00,2000.00,30.0');
-    expect(csv).toContain('Inter,200.00,500.00,40.0');
+    expect(csv).toContain('Cartão,Fatura,Limite,Usado,Uso %');
+    expect(csv).toContain('Nubank,600.00,2000.00,600.00,30.0');
+    // Uso % é do limite usado (300 de 500), não só da fatura do mês (200).
+    expect(csv).toContain('Inter,200.00,500.00,300.00,60.0');
   });
 
   it('deixa a variação em branco quando o mês anterior é zero', () => {
@@ -84,7 +85,7 @@ describe('buildReportsCsv', () => {
     const csv = buildReportsCsv({ ...baseInput, cards: [] });
 
     expect(csv).not.toContain('Faturas do mês');
-    expect(csv).not.toContain('Cartão,Fatura,Limite,Uso %');
+    expect(csv).not.toContain('Cartão,Fatura,Limite,Usado,Uso %');
   });
 
   it('inclui os empréstimos do mês quando informados', () => {

@@ -7,6 +7,7 @@ import {
   getLoanMonthPaidInterest,
   getLoanMonthPendingAmount,
 } from '../lib/loans';
+import { getCardLimitUsage } from '../lib/cardInvoice';
 import { getMonthTotals } from '../lib/monthTotals';
 import { buildMonthlyTrend, buildTrendCsv } from '../lib/monthlyTrend';
 import { buildReportsCsv } from '../lib/reports';
@@ -136,15 +137,22 @@ export function ReportsPanel({
 
   const trend = buildMonthlyTrend(entries, month, year, trendMonths, cardExpenses, cards, loans);
 
-  // Faturas do mês por cartão (reutilizada na seção visual e no CSV do relatório)
-  const cardTotals = cards.map((card) => ({
-    id: card.id,
-    name: card.name,
-    total: cardExpenses
-      .filter((e) => e.cardId === card.id && e.billingMonth === month && e.billingYear === year)
-      .reduce((sum, e) => sum + e.amount, 0),
-    limit: card.limitAmount,
-  }));
+  // Faturas do mês por cartão + limite comprometido (mesma regra do card do
+  // cartão: parcelas e faturas em aberto, não só a fatura do mês). Reutilizada
+  // na seção visual e no CSV do relatório.
+  const cardTotals = cards.map((card) => {
+    const cardCardExpenses = cardExpenses.filter((e) => e.cardId === card.id);
+    const cardInvoices = entries.filter((e) => e.isCardInvoice && e.cardId === card.id);
+    return {
+      id: card.id,
+      name: card.name,
+      total: cardCardExpenses
+        .filter((e) => e.billingMonth === month && e.billingYear === year)
+        .reduce((sum, e) => sum + e.amount, 0),
+      used: getCardLimitUsage(card, cardCardExpenses, cardInvoices).used,
+      limit: card.limitAmount,
+    };
+  });
 
   const handleExportTrend = () => {
     downloadCsv(buildTrendCsv(trend), `evolucao-mensal_${todayLocalISO()}.csv`);
@@ -480,7 +488,7 @@ export function ReportsPanel({
           </h3>
           <div className="space-y-3">
             {cardTotals.map((card) => {
-              const usageRatio = card.limit > 0 ? card.total / card.limit : 0;
+              const usageRatio = card.limit > 0 ? card.used / card.limit : 0;
               const progressColor =
                 usageRatio >= 0.9
                   ? 'bg-red-500'
@@ -489,23 +497,30 @@ export function ReportsPanel({
                     : 'bg-emerald-500';
               return (
                 <div key={card.id}>
-                  <div className="flex justify-between text-xs text-slate-600 dark:text-slate-400 mb-1">
+                  <div className="flex justify-between gap-2 text-xs text-slate-600 dark:text-slate-400 mb-1">
                     <span className="font-medium">{card.name}</span>
-                    <span>
-                      {formatCurrency(card.total)}{' '}
+                    <span className="shrink-0">
+                      Fatura {formatCurrency(card.total)}
                       <span className="text-slate-600 dark:text-slate-400">
-                        / {formatCurrency(card.limit)}
+                        {' '}
+                        de {formatCurrency(card.limit)}
                       </span>
                     </span>
                   </div>
-                  <div className="h-1.5 neu-progress-track">
+                  <div
+                    className="h-1.5 neu-progress-track"
+                    title={`Limite usado: ${formatCurrency(card.used)} de ${formatCurrency(
+                      card.limit
+                    )} — inclui faturas e parcelas em aberto`}
+                  >
                     <div
                       className={`h-full rounded-full transition-all ${progressColor}`}
                       style={{ width: `${Math.min(usageRatio * 100, 100)}%` }}
                     />
                   </div>
-                  <p className="text-3xs text-slate-600 dark:text-slate-400 mt-0.5">
-                    {(usageRatio * 100).toFixed(0)}% do limite utilizado
+                  <p className="flex justify-between text-3xs text-slate-600 dark:text-slate-400 mt-0.5">
+                    <span>Limite usado {formatCurrency(card.used)}</span>
+                    <span>{(usageRatio * 100).toFixed(0)}% do limite</span>
                   </p>
                 </div>
               );
